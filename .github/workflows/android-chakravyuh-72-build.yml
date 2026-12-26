@@ -1,0 +1,107 @@
+name: Android Build (Chakravyuh 72)
+
+# Builds the Vite/PWA web app and wraps it in an Android app with Capacitor,
+# then produces an installable debug APK.
+#
+# Triggers:
+#   - push to main / master  -> builds an APK
+#   - push a tag like v1.0   -> builds an APK and attaches it to the GitHub Release
+#   - manual run             -> Actions tab -> "Run workflow"
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  APP_ID: com.chakravyuh.game72
+  APP_NAME: ચક્રવ્યૂહ ૭૨
+  CAPACITOR_VERSION: 9.2.1
+
+jobs:
+  build-android:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build web app into dist/
+        run: bun run build
+
+      - name: Install Capacitor
+        run: |
+          bun add @capacitor/core@$CAPACITOR_VERSION
+          bun add -d @capacitor/cli@$CAPACITOR_VERSION @capacitor/android@$CAPACITOR_VERSION
+
+      - name: Write Capacitor config
+        run: |
+          cat > capacitor.config.json <<JSON
+          {
+            "appId": "$APP_ID",
+            "appName": "$APP_NAME",
+            "webDir": "dist",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          JSON
+
+      - name: Generate Android project
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk chakravyuh-72-debug.apk
+          ls -lh chakravyuh-72-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: chakravyuh-72-debug-apk
+          path: chakravyuh-72-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach APK to GitHub Release (tag pushes only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: chakravyuh-72-debug.apk
